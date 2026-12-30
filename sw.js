@@ -1,54 +1,46 @@
 // Desenvolvido por Moisés J. M. Lima
 //     WhatsApp (44) 99732-6752
 
-const CACHE_NAME = 'ferramentas-camara-fria-pwa';
-// É essencial incluir a barra final e o index.html explicitando o subdiretório
+const CACHE_NAME = 'ferramentas-camara-fria-v1';
 const ASSETS_TO_CACHE = [
   '/ferramentas-camara-fria/',
   '/ferramentas-camara-fria/index.html',
   '/ferramentas-camara-fria/manifest.json',
 ];
 
-// Evento de Instalação: Armazena os arquivos essenciais no cache inicial
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    }).then(() => {
-      // Força o Service Worker a se tornar ativo imediatamente
-      return self.skipWaiting();
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
+      .then(() => self.skipWaiting())
   );
 });
 
-// Evento de Ativação: Limpa caches antigos se houver atualização de versão
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            return caches.delete(cache);
-          }
-        })
-      );
-    }).then(() => {
-      // Permite que o Service Worker passe a controlar a página imediatamente
-      return self.clients.claim();
-    })
+    caches.keys().then((cacheNames) =>
+      Promise.all(
+        cacheNames
+          .filter((name) => name !== CACHE_NAME)
+          .map((name) => caches.delete(name))
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
-// Evento Fetch com estratégia Network First (Rede Primeiro)
 self.addEventListener('fetch', (event) => {
-  // Ignora requisições que não sejam do protocolo HTTP/HTTPS (como extensões ou chrome-extension)
+  if (event.request.method !== 'GET') return;
   if (!event.request.url.startsWith(self.location.origin)) return;
 
+  const isNavigation = event.request.mode === 'navigate';
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isNavigation ? { cache: 'no-store' } : undefined)
       .then((networkResponse) => {
-        // Se a resposta for válida, atualiza o cache dinamicamente
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+        if (
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === 'basic'
+        ) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
@@ -56,9 +48,16 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => {
-        // Se a rede falhar (offline), busca o recurso no cache
-        return caches.match(event.request);
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+
+        if (isNavigation) {
+          return (
+            (await caches.match('/ferramentas-camara-fria/index.html')) ||
+            (await caches.match('/ferramentas-camara-fria/'))
+          );
+        }
       })
   );
 });
